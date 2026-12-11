@@ -2,9 +2,10 @@
 # Checks a deployed site from outside, with no cookie: the page and a set JSON are served with the isolation
 # headers; the image and a snapshot answer 403 with the Worker's marker; /session refuses a made-up token; /wisp/
 # refuses a WebSocket without the cookie or from another Origin, and a request that is not a WebSocket.
-#   [SET_PREFIX=lineage/v5] smoke.sh <base URL> <image path, e.g. /files/distros/android-<id>.erofs>
+#   [SET_PREFIX=lineage/v6] smoke.sh <base URL> <image path, e.g. /files/distros/android-<id>.erofs>
 set -uo pipefail
-B=${1:?base URL}; IMG=${2:?image path}; P=${SET_PREFIX:-lineage/v5}; fail=0
+R=$(cd "$(dirname "$0")/.." && pwd)
+B=${1:?base URL}; IMG=${2:?image path}; P=${SET_PREFIX:-$(<"$R/site/snapshot-prefix.txt")}; : "${P:?missing snapshot prefix}"; fail=0
 check() { if [ "$2" = "$3" ]; then echo "ok   $1 ($2)"; else echo "FAIL $1: got $2, want $3"; fail=1; fi; }
 h=$(curl -sS -o /dev/null -D - "$B/" | tr -d '\r')
 check "page 200" "$(echo "$h" | awk 'NR==1{print $2}')" 200

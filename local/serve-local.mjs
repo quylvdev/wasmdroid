@@ -22,6 +22,7 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 import { Readable } from "node:stream";
 import worker, { roomOf, shareRefusal } from "../worker/worker.mjs";
 import { Room, STALL_MS } from "../worker/share-room.mjs";
+import { snapshotFile, defaultSetPrefix } from "./snapshot-path.mjs";
 import { fileBucket } from "../worker/file-bucket.mjs";
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
@@ -31,6 +32,7 @@ const { acceptWebSocket } = await import(pathToFileURL(path.join(V, "test/ws-ser
 const SITE = process.env.SITE_DIR ? path.resolve(process.env.SITE_DIR) : path.join(R, "site/dist");
 // SET_DIR: the snapshot sets, laid out as <resolution>/<look>/home.kwsnap.gz etc. (the keys under lineage/).
 const SET = process.env.SET_DIR ? path.resolve(process.env.SET_DIR) : path.join(R, "set");
+const SET_PREFIX = process.env.SET_PREFIX || defaultSetPrefix;
 const ISOLATION = {
 	"cross-origin-opener-policy": "same-origin",
 	"cross-origin-embedder-policy": "require-corp",
@@ -53,9 +55,7 @@ let t0 = 0;
 
 const bucket = fileBucket((key) => {
 	if (/^distros\/android(-[0-9a-f]{16})?\.erofs$/.test(key)) return IMAGE; // v1's name, or one named by image id
-	if (!key.startsWith("lineage/")) return null;
-	const file = path.resolve(SET, key.slice("lineage/".length));
-	return file.startsWith(SET + path.sep) ? file : null;
+	return snapshotFile(SET, SET_PREFIX, key);
 });
 const env = { BUCKET: bucket, COOKIE_KEY };
 

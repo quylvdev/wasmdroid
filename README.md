@@ -91,11 +91,14 @@ from environment variables:
 | `SITE_DIR` | where the site is assembled | `site/dist` |
 | `BUILD_LOG` | the build log | `logs/build-site.log` |
 | `SET_DIR` | the snapshot sets: `<resolution>/<look>/home.kwsnap.gz` and `data.kwsparse.gz` | `./set` |
-| `SET_PREFIX` | the sets' path in the bucket and on the site (`upload.sh`, `smoke.sh`); the page reads its sets under `lineage/v6`, so set `SET_PREFIX=lineage/v6` | `lineage/v5` |
+| `SET_PREFIX` | snapshot URL / bucket-key prefix for upload, smoke and the local server; override only for an independently matching UI build. Under `SET_DIR`, start directly at `1080/` and `1440/`, not `v6/` | `lineage/v6` (`site/snapshot-prefix.txt`) |
 | `IMAGE_FILE` | local server: the image file | `$WASMDROID_IMAGE_DIR/android.erofs` |
 | `PORT` | local server port | `8497` |
 | `STOP`, `DELAY_MS`, `COOKIE_MAX_AGE`, `READ_LOG` | local server test knobs (daily-stop answer, delay, cookie age, read log file) | off |
 | `WRANGLER_BIN` | the wrangler executable | `wrangler` on PATH |
+
+Offline check (Node 24+, pinned submodule initialized, no credentials):
+`node --test flamvoi/snapshot-prefix.test.mjs`. It checks both UI manifest URLs, the GPU probe, local disk layout, and upload/smoke paths with network commands replaced by local fixtures.
 
 1. `site/build-site.sh` builds the page and assembles `site/dist`.
 2. `local/local.sh up` serves it locally on 127.0.0.1 (with `SET_DIR` and `WASMDROID_IMAGE_DIR` set).

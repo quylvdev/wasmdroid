@@ -34,7 +34,8 @@ down)
 status)
 	if running; then
 		echo "up (pid $(cat "$PIDF")) on 127.0.0.1:$PORT"
-		curl -s -o /dev/null -w "HEAD /lineage/set.json -> %{http_code}\n" -I "http://127.0.0.1:$PORT/lineage/set.json"
+		P=${SET_PREFIX:-$(<"$S/site/snapshot-prefix.txt")}; : "${P:?missing snapshot prefix}"
+		curl -s -o /dev/null -w "HEAD /$P/1080/set.json -> %{http_code}\n" -I "http://127.0.0.1:$PORT/$P/1080/set.json"
 	else echo "down"; fi
 	;;
 *) echo "usage: $0 up|down|status" >&2; exit 2 ;;
