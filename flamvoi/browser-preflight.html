@@ -1,0 +1,114 @@
+<!doctype html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline' 'wasm-unsafe-eval'; style-src 'unsafe-inline'; img-src data:; connect-src 'none'; base-uri 'none'; form-action 'none'">
+<link rel="icon" href="data:,">
+<title>Kiểm tra trình duyệt · FlamVoi Android</title>
+<style>
+:root{color-scheme:light dark;font:1rem/1.5 system-ui,sans-serif}
+body{max-width:46rem;margin:0 auto;padding:clamp(1rem,5vw,3rem)}
+h1{font-size:clamp(1.75rem,6vw,2.5rem);line-height:1.15;margin:.2em 0}h2{font-size:1.1rem;margin-top:1.5em}
+.eyebrow{letter-spacing:.12em;text-transform:uppercase;font-size:.82rem;font-weight:bold}
+button{padding:.6em 1em;min-height:44px;font:inherit;cursor:pointer}button:focus-visible{outline:3px solid currentColor}
+ul{list-style:none;padding:0}li{padding:.5em 0;border-bottom:1px solid #8887}li strong{margin-right:.4em}
+.note{font-size:.92rem}#summary{font-weight:650}code{overflow-wrap:anywhere}
+</style>
+</head>
+<body>
+<main>
+<p class="eyebrow">FlamVoi / Android Lab</p>
+<h1>Máy này có thể thử WasmDroid?</h1>
+<p>Kiểm tra các điều kiện trình duyệt của màn hình Android. Không tải Android, không đọc file và không gửi kết quả ra ngoài.</p>
+<button type="button" id="run">Kiểm tra trên máy này</button>
+<p id="summary" role="status">Chưa kiểm tra.</p>
+<noscript>Cần bật JavaScript cho trang kiểm tra này.</noscript>
+<section><h2>Điều kiện của trình chạy Android</h2><ul id="gates"></ul></section>
+<section><h2>Lưu trữ và ngữ cảnh trang</h2><ul id="extras"></ul></section>
+<p class="note">Trên Android hãy mở bằng trình duyệt đầy đủ, không dùng cửa sổ trong ứng dụng. Kết quả đạt chỉ là bước trước khi chạy; chưa chứng minh Android khởi động, GPU dựng hình đúng hay dữ liệu được giữ sau khi đóng tab. Bản di động hiện nhắm Android, không phải iOS.</p>
+</main>
+<script id="probe">
+"use strict";
+// A tiny local module: (import "e" "a" (func (result i32))); (export "r" ...) calls that import.
+// Matches the suspend/resume requirement of unkernel/js/core/support.ts. No guest image is used.
+const program = Uint8Array.of(0,97,115,109,1,0,0,0,1,5,1,96,0,1,127,2,7,1,1,101,1,97,0,0,3,2,1,0,7,5,1,1,114,0,1,10,6,1,4,0,16,0,11);
+async function bounded(promise, waitMs) {
+  let timer;
+  try {
+    return await Promise.race([promise, new Promise((_, reject) => {
+      timer = setTimeout(() => reject(new Error("timeout")), waitMs);
+    })]);
+  } finally { clearTimeout(timer); }
+}
+async function jspi(wasm, waitMs) {
+  if (!wasm || typeof wasm.Suspending !== "function" || typeof wasm.promising !== "function") return false;
+  try {
+    const suspend = new wasm.Suspending(() => Promise.resolve(73));
+    const built = await bounded(wasm.instantiate(program, { e: { a: suspend } }), waitMs);
+    return await bounded(wasm.promising(built.instance.exports.r)(), waitMs) === 73;
+  } catch { return false; }
+}
+function webgl(env) {
+  let gl;
+  try {
+    gl = new env.OffscreenCanvas(1,1).getContext("webgl2", {alpha:false,depth:false,stencil:false,antialias:false,powerPreference:"high-performance"});
+    return !!gl;
+  } catch { return false; }
+  finally { try { gl?.getExtension("WEBGL_lose_context")?.loseContext(); } catch {} }
+}
+async function preflight(env, waitMs = 5000) {
+  const wasm = env.WebAssembly;
+  const gates = [
+    ["WebAssembly + BigInt", typeof wasm?.instantiate === "function" && typeof env.BigInt === "function", "Cần cả hai để chạy nhân Android."],
+    ["JSPI", await jspi(wasm, waitMs), "Kiểm tra WebAssembly thực sự tạm dừng rồi tiếp tục, không chỉ tìm tên API."],
+    ["WebGL2 / OffscreenCanvas", webgl(env), "Tạo ngữ cảnh đồ họa 1 × 1; không đọc tên GPU."],
+    ["Bộ nhớ chia sẻ", env.crossOriginIsolated === true && typeof env.SharedArrayBuffer === "function", "Trang Android cần cách ly origin. Dùng localhost hoặc HTTPS với COOP/COEP; mở file trực tiếp không kiểm tra được cấu hình máy chủ."],
+    ["Worker + Atomics.waitAsync", typeof env.Worker === "function" && typeof env.Atomics?.waitAsync === "function", "Các API cần cho luồng nhân; chưa khởi tạo worker Android."]
+  ];
+  let storage; try { storage = env.navigator?.storage; } catch {}
+  const extras = [
+    ["Ngữ cảnh an toàn", env.isSecureContext === true ? "Có" : "Không", "Máy chủ thử nghiệm chỉ lắng nghe trên chính máy này."],
+    ["API lưu trữ OPFS", typeof storage?.getDirectory === "function" ? "Có" : "Không có", "Chỉ kiểm tra API; chưa mở, ghi hay kiểm tra phục hồi dữ liệu."]
+  ];
+  let free = null;
+  try {
+    if (typeof storage?.estimate === "function") {
+      const {quota, usage} = await bounded(storage.estimate(), waitMs);
+      if (Number.isFinite(quota) && Number.isFinite(usage) && quota >= usage && usage >= 0)
+        free = quota - usage;
+    }
+  } catch {}
+  const gib = 1024 ** 3;
+  extras.push(["Hạn mức còn lại (ước tính)", free === null ? "Chưa xác định" : free === 0 ? "0 GiB" : free < gib ? "Dưới 1 GiB" : "Khoảng " + Math.floor(free / gib) + " GiB",
+    "Theo trình duyệt cho riêng địa chỉ này; không phải dung lượng ổ đĩa hay cam kết đủ chỗ cho hệ điều hành."]);
+  return { gates, extras, ok:gates.every(([,ok])=>ok) };
+}
+</script>
+<script id="ui">
+"use strict";
+const run = document.getElementById("run");
+const summary = document.getElementById("summary");
+function fill(id, rows) {
+  const list = document.getElementById(id);
+  list.replaceChildren();
+  for (const [name, state, why] of rows) {
+    const li = document.createElement("li");
+    const label = document.createElement("strong");
+    label.textContent = name + ": " + (state === true ? "Đạt" : state === false ? "Chưa đạt" : state) + ".";
+    li.append(label, " " + why); list.append(li);
+  }
+}
+run.addEventListener("click", async () => {
+  run.disabled = true; summary.textContent = "Đang kiểm tra…";
+  try {
+    const result = await preflight(globalThis);
+    fill("gates", result.gates); fill("extras", result.extras);
+    summary.textContent = result.ok ? "Đạt các điều kiện đã kiểm. Bước tiếp theo là thử khởi động Android."
+      : "Chưa đạt: " + result.gates.filter(([,ok])=>!ok).map(([name])=>name).join(", ") + ".";
+  } catch {
+    fill("gates", []); fill("extras", []); summary.textContent = "Không hoàn tất phép thử; chưa thể kết luận.";
+  } finally { run.disabled = false; }
+});
+</script>
+</body></html>
